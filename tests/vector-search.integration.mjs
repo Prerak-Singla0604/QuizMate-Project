@@ -21,9 +21,13 @@ test("vector search returns the closest chunk from the requested document only",
 
     let results = [];
     for (let attempt = 0; attempt < 60 && results.length < 2; attempt++) {
-        results = await DocumentChunk.aggregate([
-            { $vectorSearch: { index: VECTOR_INDEX_NAME, path: "embedding", queryVector: vector(0), numCandidates: 100, limit: 5, filter: { documentId, ownerId } } },
-        ]);
+        try {
+            results = await DocumentChunk.aggregate([
+                { $vectorSearch: { index: VECTOR_INDEX_NAME, path: "embedding", queryVector: vector(0), numCandidates: 100, limit: 5, filter: { documentId, ownerId } } },
+            ]);
+        } catch (error) {
+            if (!/INITIAL_SYNC|NOT_STARTED/.test(error.message)) throw error;
+        }
         if (results.length < 2) await new Promise((resolve) => setTimeout(resolve, 2000));
     }
 
