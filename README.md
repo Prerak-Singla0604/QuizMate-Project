@@ -34,3 +34,46 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Generate questions from a PDF (RAG)
+
+Teachers can upload study material and generate questions grounded in it.
+
+1. The PDF text is extracted page by page with Gemini.
+2. Each page is split into overlapping chunks and embedded with `gemini-embedding-2` (768 dimensions).
+3. Chunks are stored in MongoDB and searched with Atlas Vector Search for the requested topic.
+4. Gemini writes questions from the retrieved chunks only. Malformed questions and invalid page references are discarded, and the teacher reviews each question before adding it.
+
+### Setup
+
+Requires Node.js 22.12 or newer.
+
+Add to `.env.local`:
+
+```
+MONGODB_URI=<MongoDB Atlas connection string>
+GEMINI_API_KEY=<your key>
+# optional
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+```
+
+Create the vector index once (requires MongoDB Atlas):
+
+```bash
+npm run rag:index
+```
+
+Then run `npm run dev`, open a quiz's add-questions page and choose **Generate From PDF**.
+
+### Tests
+
+```bash
+npm test
+```
+
+### Limits
+
+- PDFs up to 4 MB and 300 chunks.
+- Very long PDFs can exceed the model's output limit during text extraction; split them.
+- Changing the embedding model requires uploading documents again.

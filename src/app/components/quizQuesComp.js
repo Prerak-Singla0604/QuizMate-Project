@@ -1,5 +1,6 @@
 "use client";
 import AiQuestionDrawer from "@/app/components/AiQuestionDrawer";
+import DocumentQuestionDrawer from "@/app/components/DocumentQuestionDrawer";
 import QuestionForm from "@/app/components/QuestionForm";
 import QuestionList from "@/app/components/QuestionList";
 import QuestionPopup from "@/app/components/QuestionPopup";
@@ -16,6 +17,7 @@ export default function QuizQuesComp({ quizId }) {
     const [newQuestion, setNewQuestion] = useState(null);
     const [showSettings, setShowSettings] = useState(false);
     const [showDrawer, setShowDrawer] = useState(false);
+    const [showDocumentDrawer, setShowDocumentDrawer] = useState(false);
     const router = useRouter();
 
     useEffect(() => {
@@ -169,6 +171,10 @@ const handleDeleteQuestion = async (questionIdentifier) => {
                 <button className="w-full bg-blue-500 text-white py-2 px-4 rounded hover:bg-blue-600" onClick={() => setShowDrawer(true)}>
                     🤖 AI Generate Question
                 </button>
+
+                <button className="w-full bg-indigo-500 text-white py-2 px-4 rounded hover:bg-indigo-600" onClick={() => setShowDocumentDrawer(true)}>
+                    📄 Generate From PDF
+                </button>
             </div>
 
             {questions.length > 0 && (
@@ -178,6 +184,10 @@ const handleDeleteQuestion = async (questionIdentifier) => {
             )}
 
             {showDrawer && <AiQuestionDrawer onAddQuestion={handleAddAiQuestion} onClose={() => setShowDrawer(false)} />}
+
+            {showDocumentDrawer && (
+                <DocumentQuestionDrawer quizId={quizId} onAddQuestion={handleAddAiQuestion} onClose={() => setShowDocumentDrawer(false)} />
+            )}
         </div>
     );
 }
