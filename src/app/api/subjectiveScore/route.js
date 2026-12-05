@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import axios from "axios";
+import { generateText } from "@/lib/gemini";
 
 export async function POST(req) {
     try {
@@ -21,25 +21,7 @@ export async function POST(req) {
         Student's Answer: ${studentAnswer}
         `;
 
-        // Send request to Gemini API
-        const geminiResponse = await axios.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-            {
-                contents: [
-                    {
-                        parts: [{ text: prompt }]
-                    }
-                ]
-            },
-            {
-                headers: {
-                    "Content-Type": "application/json"
-                }
-            }
-        );
-
-        // Extract the score from the response
-        const scoreText = geminiResponse.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        const scoreText = await generateText([{ text: prompt }]);
 
         const score = parseFloat(scoreText);
 

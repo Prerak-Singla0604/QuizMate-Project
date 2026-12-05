@@ -1,12 +1,21 @@
-import axios from "axios";
+import { generateText } from "@/lib/gemini";
+import { handleError, requireTeacher } from "@/lib/rag/guard";
 import { NextResponse } from "next/server";
+
+const MAX_COUNT = 20;
 
 export async function POST(req) {
     try {
-        const { prompt, type,count } = await req.json();
+        const { error: denied } = await requireTeacher();
+        if (denied) return denied;
+
+        const { prompt, type = "single", count = 5 } = await req.json();
 
         if (!prompt) {
             return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
+        }
+        if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) {
+            return NextResponse.json({ error: `Ask for 1 to ${MAX_COUNT} questions.` }, { status: 400 });
         }
 
         let instruction = "";
@@ -54,24 +63,9 @@ export async function POST(req) {
         - Return only valid JSON inside triple backticks.
         `;
 
-        // Send request to Gemini API (1.5-flash)
-        const geminiResponse = await axios.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-            {
-                contents: [{ parts: [{ text: structuredPrompt }] }]
-            },
-            {
-                headers: { "Content-Type": "application/json" }
-            }
-        );
-
-        // Extract AI response (which is inside triple backticks)
-        let generatedText = geminiResponse?.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-
-        if (!generatedText) {
-            console.error("❌ No response from AI");
-            return NextResponse.json({ error: "Failed to generate questions" }, { status: 500 });
-        }
+        let generatedText = await generateText([{ text: structuredPrompt }], {
+            generationConfig: { responseMimeType: "application/json" }
+        });
 
         // **Fix: Remove the enclosing triple backticks and "json" label**
         generatedText = generatedText.replace(/^```json|```$/g, "").trim();
@@ -103,7 +97,6 @@ export async function POST(req) {
 
         return NextResponse.json({ success: true, data: parsedQuestions });
     } catch (error) {
-        console.error("❌ Error generating questions:", error);
-        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+        return handleError(error);
     }
 }

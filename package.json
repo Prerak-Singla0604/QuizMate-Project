@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test tests/rag.test.mjs",
+    "rag:index": "node --env-file=.env.local scripts/create-vector-index.mjs"
   },
   "dependencies": {
     "axios": "^1.7.9",
