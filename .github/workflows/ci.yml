@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [feature/rag-quiz-generation]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017/quizmate
+      JWT_SECRET: ci-only-placeholder
+      NEXTAUTH_SECRET: ci-only-placeholder
+      NEXTAUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_BASE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install and upgrade Next.js within 15.x
+        run: |
+          npm ci
+          npm install next@15
+          npm ls next
+      - run: npm test
+      - run: npm run build
+      - name: Smoke test
+        run: |
+          npm start > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:3000 && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/rag/generate)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://localhost:3000/api/rag/documents?quizId=x')" = 401
+      - name: Commit upgraded dependencies
+        run: |
+          git diff --quiet package.json package-lock.json && exit 0
+          git config user.name "Prerak Singla"
+          git config user.email "preraksingla328@gmail.com"
+          git add package.json package-lock.json
+          git commit -m "Upgrade Next.js to the latest 15.x release"
+          git push
