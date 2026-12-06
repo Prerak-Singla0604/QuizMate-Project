@@ -20,4 +20,7 @@ const questionSchema = new mongoose.Schema({
 );
 
 // 🟢 Prevent OverwriteModelError
+// A quiz's questions (duplicate check, max score, delete with quiz).
+questionSchema.index({ quizId: 1 });
+
 export default mongoose.models.Question || mongoose.model('Question', questionSchema);

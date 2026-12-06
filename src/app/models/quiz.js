@@ -22,6 +22,11 @@ const quizSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
+// A teacher's quizzes by status, newest first (pending list, history).
+quizSchema.index({ createdBy: 1, status: 1, createdAt: -1 });
+// Quizzes by status for students (upcoming, ongoing, missed).
+quizSchema.index({ status: 1 });
+
 // Prevent overwriting the model
 const Quiz = mongoose.models.Quiz || mongoose.model('Quiz', quizSchema);
 
