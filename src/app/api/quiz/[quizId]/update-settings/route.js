@@ -1,24 +1,28 @@
 import Quiz from "@/app/models/quiz";
-import { connectToDatabase } from "@/lib/mongodb";
+import { requireTeacher } from "@/lib/auth";
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 export async function PUT(req, context) {
-    const { quizId } = await context.params;
-    const { shuffleQuestions, duration } = await req.json();
-
-    if (!quizId) {
-        return NextResponse.json({ success: false, message: "Quiz ID is required." }, { status: 400 });
-    }
-
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
-        // Update quiz settings
-        const updatedQuiz = await Quiz.findByIdAndUpdate(quizId, {
-            shuffleQuestions,
-            duration
-        }, { new: true });
+        const { quizId } = await context.params;
+        const { shuffleQuestions, duration } = await req.json();
 
+        if (!mongoose.isValidObjectId(quizId)) {
+            return NextResponse.json({ success: false, message: "Quiz ID is required." }, { status: 400 });
+        }
+        if (duration !== undefined && !(Number(duration) > 0)) {
+            return NextResponse.json({ success: false, message: "Duration must be greater than 0." }, { status: 400 });
+        }
+
+        const updatedQuiz = await Quiz.findOneAndUpdate(
+            { _id: quizId, createdBy: userId },
+            { shuffleQuestions, duration },
+            { new: true }
+        );
         if (!updatedQuiz) {
             return NextResponse.json({ success: false, message: "Quiz not found." }, { status: 404 });
         }

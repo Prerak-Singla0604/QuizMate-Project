@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-export default function QuizTimer({ duration, onTimerEnd, isSubmitted }) {
-  const [timeLeft, setTimeLeft] = useState(duration * 60); // Convert minutes to seconds
+// `seconds` is the time the server says is left; without it the timer runs for the full duration.
+export default function QuizTimer({ duration, seconds, onTimerEnd, isSubmitted }) {
+  const [timeLeft, setTimeLeft] = useState(seconds ?? duration * 60);
   const timerRef = useRef(null);
   const savedOnTimerEnd = useRef(onTimerEnd);
 

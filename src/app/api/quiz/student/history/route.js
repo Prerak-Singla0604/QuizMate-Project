@@ -1,35 +1,30 @@
 import Quiz from "@/app/models/quiz";
 import StudentResponse from "@/app/models/studentResponse";
 import User from "@/app/models/user";
-import { connectToDatabase } from "@/lib/mongodb";
+import { requireStudent } from "@/lib/auth";
+import { isEligible } from "@/lib/quizAccess";
 import { NextResponse } from "next/server";
 
-// GET: Fetch student quiz history (attempted + missed)
-export async function GET(req) {
-    const { searchParams } = new URL(req.url);
-    const studentEmail = searchParams.get("email");
-
-    if (!studentEmail) {
-        return NextResponse.json({ message: "Student email is required." }, { status: 400 });
-    }
-
+// GET: the signed-in student's quiz history (attempted + missed). Any ?email= parameter is ignored.
+export async function GET() {
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireStudent();
+        if (error) return error;
 
-        // 🔍 Find user by email
-        const user = await User.findOne({ email: studentEmail }).lean();
-        // console.log("User found:", user);
-
+        const user = await User.findById(userId).select("rollNumber").lean();
         if (!user) {
             return NextResponse.json({ message: "User not found." }, { status: 404 });
         }
 
-        // ✅ 1. Find all attempted quizzes (from StudentResponse)
-        const history = await StudentResponse.find({ studentId: user._id }).populate("quizId").lean();
-        // console.log("Attempted Quizzes:", history);
+        const [history, completedQuizzes] = await Promise.all([
+            StudentResponse.find({ studentId: userId })
+                .select("quizId rollNumber totalAutoScore totalFinalScore submittedAt")
+                .populate({ path: "quizId", model: "Quiz", select: "quizTitle" })
+                .lean(),
+            Quiz.find({ status: "Completed" }).select("quizTitle rollRange uniqueRolls createdAt").lean(),
+        ]);
 
-        const attemptedQuizIds = history.map((entry) => entry.quizId?._id.toString());
-        // console.log("Attempted Quiz IDs:", attemptedQuizIds);
+        const attemptedQuizIds = new Set(history.map((entry) => entry.quizId?._id?.toString()));
 
         const attemptedQuizzes = history.map((entry) => ({
             _id: entry._id,
@@ -43,23 +38,9 @@ export async function GET(req) {
             status: "Attempted"
         }));
 
-        // ❌ 2. Fetch quizzes where user's roll number falls in the quiz's roll range
-        const assignedQuizzes = await Quiz.find({
-            status: "Completed",
-            $expr: {
-                $and: [
-                    { $lte: [{ $toInt: "$rollRange.from" }, parseInt(user.rollNumber)] },
-                    { $gte: [{ $toInt: "$rollRange.to" }, parseInt(user.rollNumber)] }
-                ]
-            }
-        }).lean();
-        
-        
-        // console.log("Assigned & Completed Quizzes:", assignedQuizzes);
-
-        // ❌ 3. Find missed quizzes (assigned & completed but not attempted)
-        const missedQuizzes = assignedQuizzes
-            .filter((quiz) => !attemptedQuizIds.includes(quiz._id.toString()))
+        // Missed: completed quizzes this student was eligible for but did not attempt.
+        const missedQuizzes = completedQuizzes
+            .filter((quiz) => isEligible(quiz, user.rollNumber) && !attemptedQuizIds.has(quiz._id.toString()))
             .map((quiz) => ({
                 _id: null,
                 id: user._id,
@@ -73,19 +54,12 @@ export async function GET(req) {
                 createdTime: quiz.createdAt
             }));
 
-        // console.log("Missed Quizzes:", missedQuizzes);
-
-        // 📊 4. Combine results (attempted + missed)
         const fullHistory = [...attemptedQuizzes, ...missedQuizzes];
-
-        // console.log("Final Full History:", fullHistory);
-
-        // ⏳ 5. Sort by quiz submission time (if attempted), otherwise default order
         fullHistory.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
 
         return NextResponse.json(fullHistory);
     } catch (error) {
         console.error("❌ Failed to fetch quiz history:", error);
-        return NextResponse.json({ message: "Failed to fetch history.", error }, { status: 500 });
+        return NextResponse.json({ message: "Failed to fetch history." }, { status: 500 });
     }
 }

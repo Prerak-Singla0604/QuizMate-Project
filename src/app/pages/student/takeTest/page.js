@@ -336,6 +336,9 @@ import {
   AlertCircle 
 } from "lucide-react";
 
+// The server accepts no late submissions, so the automatic submit fires this many seconds early.
+const SUBMIT_MARGIN_SECONDS = 3;
+
 export default function TakeTestPage() {
   const { data: session } = useSession();
   const searchParams = useSearchParams();
@@ -608,6 +611,11 @@ export default function TakeTestPage() {
             {quizInfo?.duration && (
               <QuizTimer
                 duration={quizInfo.duration}
+                seconds={
+                  quizInfo.secondsLeft === undefined
+                    ? undefined
+                    : Math.max(0, quizInfo.secondsLeft - SUBMIT_MARGIN_SECONDS)
+                }
                 onTimerEnd={handleTimerEnd}
                 isSubmitted={isSubmitted}
               />

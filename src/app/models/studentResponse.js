@@ -18,4 +18,7 @@ const responseSchema = new mongoose.Schema({
   submittedAt: { type: Date, default: Date.now }
 });
 
+// One submission per student per quiz; also makes per-student lookups fast.
+responseSchema.index({ quizId: 1, studentId: 1 }, { unique: true });
+
 export default mongoose.models.StudentResponse || mongoose.model('StudentResponse', responseSchema);

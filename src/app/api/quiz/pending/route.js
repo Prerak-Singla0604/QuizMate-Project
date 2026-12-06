@@ -1,65 +1,47 @@
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import DocumentChunk from '@/app/models/documentChunk';
 import Question from '@/app/models/question';
 import Quiz from '@/app/models/quiz';
+import QuizAttempt from '@/app/models/quizAttempt';
+import StudyDocument from '@/app/models/studyDocument';
 import User from '@/app/models/user';
-import { connectToDatabase } from '@/lib/mongodb';
-import { getServerSession } from 'next-auth';
+import { requireTeacher } from '@/lib/auth';
+import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 
-// GET: Fetch Pending Quizzes
+// GET: the signed-in teacher's quizzes that are not completed yet
 export async function GET() {
     try {
-        await connectToDatabase();
-        const session = await getServerSession(authOptions);
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
-        if (!session || !session.user?.id) {
-            return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-        }
+        const [pendingQuizzes, user] = await Promise.all([
+            Quiz.find({ status: { $in: ['Draft', 'Published', 'Ongoing'] }, createdBy: userId }).lean(),
+            User.findById(userId).select('name').lean(),
+        ]);
 
-        const userId = session.user.id;
-
-        const pendingQuizzes = await Quiz.find({
-            status: { $in: ['Draft', 'Published', 'Ongoing'] },
-            createdBy: userId
-        }).lean();
-
-
-        const user = await User.findById(userId);
-
-        const quizzesWithUserName = pendingQuizzes.map(quiz => ({
-            ...quiz,
-            createdByName: user?.name || 'Unknown'
-        }));
-
-        return NextResponse.json(quizzesWithUserName);
+        return NextResponse.json(pendingQuizzes.map((quiz) => ({ ...quiz, createdByName: user?.name || 'Unknown' })));
     } catch (error) {
         console.error('Error fetching pending quizzes:', error);
         return NextResponse.json({ message: 'Failed to fetch pending quizzes' }, { status: 500 });
     }
 }
 
-// PUT: Update Quiz
+// PUT: edit the details of one of the teacher's own quizzes
 export async function PUT(req) {
     try {
-        await connectToDatabase();
-        const session = await getServerSession(authOptions);
-
-        if (!session || !session.user?.id) {
-            return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-        }
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
         const { quizId, quizTitle, description, courseCode, batch } = await req.json();
-
-        if (!quizId) {
+        if (!mongoose.isValidObjectId(quizId)) {
             return NextResponse.json({ message: 'Quiz ID is required' }, { status: 400 });
         }
 
-        const updatedQuiz = await Quiz.findByIdAndUpdate(
-            quizId,
+        const updatedQuiz = await Quiz.findOneAndUpdate(
+            { _id: quizId, createdBy: userId },
             { quizTitle, description, courseCode, batch, updatedAt: new Date() },
-            { new: true }
+            { new: true, runValidators: true }
         );
-
         if (!updatedQuiz) {
             return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
         }
@@ -71,32 +53,29 @@ export async function PUT(req) {
     }
 }
 
-// DELETE: Delete Quiz
-// DELETE: Delete Quiz and Associated Questions
+// DELETE: delete one of the teacher's own quizzes with its questions, study documents and attempts
 export async function DELETE(req) {
     try {
-        await connectToDatabase();
-        const session = await getServerSession(authOptions);
-
-        if (!session || !session.user?.id) {
-            return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-        }
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
         const { quizId } = await req.json();
-
-        if (!quizId) {
+        if (!mongoose.isValidObjectId(quizId)) {
             return NextResponse.json({ message: 'Quiz ID is required' }, { status: 400 });
         }
 
-        // Delete the quiz
-        const deletedQuiz = await Quiz.findByIdAndDelete(quizId);
-
+        const deletedQuiz = await Quiz.findOneAndDelete({ _id: quizId, createdBy: userId });
         if (!deletedQuiz) {
             return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
         }
 
-        // Delete associated questions, if any
-        const deletedQuestions = await Question.deleteMany({ quizId });
+        const documentIds = await StudyDocument.find({ quizId }).distinct('_id');
+        const [deletedQuestions] = await Promise.all([
+            Question.deleteMany({ quizId }),
+            DocumentChunk.deleteMany({ documentId: { $in: documentIds } }),
+            StudyDocument.deleteMany({ quizId }),
+            QuizAttempt.deleteMany({ quizId }),
+        ]);
 
         return NextResponse.json({
             message: `Quiz deleted successfully. ${deletedQuestions.deletedCount || 0} associated questions removed.`,

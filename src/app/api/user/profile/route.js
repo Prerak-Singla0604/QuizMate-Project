@@ -1,25 +1,19 @@
-// /app/api/user/profile/route.js
-import { connectToDatabase } from "@/lib/mongodb";
 import User from "@/app/models/user";
+import { requireUser } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
-export async function GET(req) {
+const PUBLIC_FIELDS = "name email role rollNumber batch courseCodes createdAt";
+
+// Returns the signed-in user's own profile. Any ?email= parameter is ignored.
+export async function GET() {
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireUser();
+        if (error) return error;
 
-        const { searchParams } = new URL(req.url);
-        const email = searchParams.get("email");
-
-        if (!email) {
-            return NextResponse.json({ success: false, message: "Email is required." }, { status: 400 });
-        }
-
-        const user = await User.findOne({ email }).lean();
-
+        const user = await User.findById(userId).select(PUBLIC_FIELDS).lean();
         if (!user) {
             return NextResponse.json({ success: false, message: "User not found." }, { status: 404 });
         }
-
         return NextResponse.json({ success: true, user });
     } catch (error) {
         console.error("Error fetching user profile:", error);

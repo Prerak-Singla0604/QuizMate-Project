@@ -1,26 +1,10 @@
-import mongoose from "mongoose";
-import { getServerSession } from "next-auth";
-import { NextResponse } from "next/server";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
-import Quiz from "@/app/models/quiz";
-import { connectToDatabase } from "@/lib/mongodb";
+import { fail, findOwnQuiz } from "@/lib/auth";
 
-export function fail(message, status) {
-    return NextResponse.json({ success: false, message }, { status });
-}
-
-export async function requireTeacher() {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) return { error: fail("Please sign in.", 401) };
-    if (session.user.role !== "teacher") return { error: fail("Only teachers can do this.", 403) };
-    return { userId: session.user.id };
-}
+export { fail, requireTeacher } from "@/lib/auth";
 
 export async function requireOwnQuiz(quizId, userId) {
-    if (!mongoose.isValidObjectId(quizId)) return fail("A valid quiz ID is required.", 400);
-    await connectToDatabase();
-    const owned = await Quiz.exists({ _id: quizId, createdBy: userId });
-    return owned ? null : fail("Quiz not found.", 404);
+    const { error } = await findOwnQuiz(quizId, userId, { _id: 1 });
+    return error || null;
 }
 
 export function handleError(error) {

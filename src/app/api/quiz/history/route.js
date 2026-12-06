@@ -1,82 +1,71 @@
+import Question from "@/app/models/question";
 import Quiz from "@/app/models/quiz";
 import StudentResponse from "@/app/models/studentResponse";
-import User from "@/app/models/user";
-import { connectToDatabase } from "@/lib/mongodb";
+import { requireTeacher } from "@/lib/auth";
 import { NextResponse } from "next/server";
-import Question from "@/app/models/question";
-// GET: Fetch teacher's quiz history (only Completed quizzes)
-export async function GET(req) {
-    const { searchParams } = new URL(req.url);
-    const teacherEmail = searchParams.get("email");
 
-    if (!teacherEmail) {
-        return NextResponse.json({ message: "Teacher email is required." }, { status: 400 });
-    }
+const byQuizId = (rows) => new Map(rows.map((row) => [row._id.toString(), row]));
 
+// GET: the signed-in teacher's completed quizzes with attempt counts and average scores.
+// Any ?email= parameter is ignored.
+export async function GET() {
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
-        // 🔍 Find teacher by email
-        const teacher = await User.findOne({ email: teacherEmail });
-        if (!teacher) {
-            return NextResponse.json({ message: "User not found." }, { status: 404 });
-        }
-
-        // ✅ Fetch only "Completed" quizzes created by the teacher
-        const completedQuizzes = await Quiz.find({ createdBy: teacher._id, status: "Completed" })
-            .sort({ createdAt: -1 }) // Sort by latest first
+        const completedQuizzes = await Quiz.find({ createdBy: userId, status: "Completed" })
+            .select("quizTitle courseCode rollRange createdAt batch")
+            .sort({ createdAt: -1 })
             .lean();
+        const quizIds = completedQuizzes.map((quiz) => quiz._id);
 
-            
-        // 📊 Fetch student responses for each quiz
-        const quizHistory = await Promise.all(
-            completedQuizzes.map(async (quiz) => {
-                // 🔍 Count students who actually attempted the quiz
-                const attemptedStudents = await StudentResponse.find({ quizId: quiz._id });
-                let maxScore = await Question.aggregate([
-                    { $match: { quizId: quiz._id } }, // Filter questions of this quiz
-                    { $group: { _id: "$quizId", totalPoints: { $sum: "$points" } } } // Sum points
-                ]);
+        // Two grouped queries for all quizzes, instead of two queries per quiz.
+        const [scoreRows, pointRows] = await Promise.all([
+            StudentResponse.aggregate([
+                { $match: { quizId: { $in: quizIds } } },
+                {
+                    $group: {
+                        _id: "$quizId",
+                        studentCount: { $sum: 1 },
+                        totalScore: { $sum: "$totalFinalScore" },
+                        totalAutoScore: { $sum: "$totalAutoScore" },
+                    },
+                },
+            ]),
+            Question.aggregate([
+                { $match: { quizId: { $in: quizIds } } },
+                { $group: { _id: "$quizId", maxScore: { $sum: "$points" } } },
+            ]),
+        ]);
+        const scores = byQuizId(scoreRows);
+        const points = byQuizId(pointRows);
 
-                
-                maxScore = maxScore[0].totalPoints;
-                // console.log(maxScore);
-                // 🏆 Calculate average final score only for those who attempted
-                let avgFinalScore = 0;
-                let avgAutoFinalScore = 0;
-                let totalScore = 0;
-                let totalAutoScore = 0;
-                if (attemptedStudents.length > 0) {
-                     totalScore = attemptedStudents.reduce((sum, entry) => sum + entry.totalFinalScore, 0);
-                     totalAutoScore = attemptedStudents.reduce((sum, entry) => sum + entry.totalAutoScore, 0);
-                    avgFinalScore = (totalScore / (attemptedStudents.length*maxScore)).toFixed(2);
-                    avgAutoFinalScore = (totalAutoScore/(attemptedStudents.length*maxScore)).toFixed(2);
-                    // console.log("sunandit ::::::",avgAutoFinalScore)
-                }
-                
+        const quizHistory = completedQuizzes.map((quiz) => {
+            const id = quiz._id.toString();
+            const { studentCount = 0, totalScore = 0, totalAutoScore = 0 } = scores.get(id) || {};
+            const maxScore = points.get(id)?.maxScore || 0;
+            const possible = studentCount * maxScore;
 
-
-                return {
-                    _id: quiz._id,
-                    quizTitle: quiz.quizTitle,
-                    courseCode: quiz.courseCode,
-                    rollRange: quiz.rollRange,
-                    studentCount: attemptedStudents.length, // Only count students who attempted
-                    avgFinalScore,
-                    avgAutoFinalScore,
-                    totalScore,
-                    totalAutoScore,
-                    maxScore,
-                    createdAt: quiz.createdAt,
-                    status: "Completed",
-                    batch:quiz.batch
-                };
-            })
-        );
+            return {
+                _id: quiz._id,
+                quizTitle: quiz.quizTitle,
+                courseCode: quiz.courseCode,
+                rollRange: quiz.rollRange,
+                studentCount,
+                avgFinalScore: possible > 0 ? (totalScore / possible).toFixed(2) : 0,
+                avgAutoFinalScore: possible > 0 ? (totalAutoScore / possible).toFixed(2) : 0,
+                totalScore,
+                totalAutoScore,
+                maxScore,
+                createdAt: quiz.createdAt,
+                status: "Completed",
+                batch: quiz.batch,
+            };
+        });
 
         return NextResponse.json(quizHistory);
     } catch (error) {
         console.error("❌ Failed to fetch teacher quiz history:", error);
-        return NextResponse.json({ message: "Failed to fetch history.", error }, { status: 500 });
+        return NextResponse.json({ message: "Failed to fetch history." }, { status: 500 });
     }
 }

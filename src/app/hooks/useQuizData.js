@@ -52,7 +52,7 @@ export default function useQuizData(quizId, isSubmitted, setResponses) {
         }
       } catch (err) {
         console.error("Error fetching quiz data:", err);
-        setError("Failed to load quiz questions.");
+        setError(err.response?.data?.message || "Failed to load quiz questions.");
       } finally {
         setLoading(false);
       }

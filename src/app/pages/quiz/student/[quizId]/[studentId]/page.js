@@ -19,7 +19,7 @@ export default function StudentQuizResponse() {
                 setQuiz(res.data.quiz);
             } catch (err) {
                 console.error("Failed to fetch response details:", err);
-                setError("Failed to load response details.");
+                setError(err.response?.data?.message || "Failed to load response details.");
             } finally {
                 setLoading(false);
             }
@@ -57,8 +57,8 @@ export default function StudentQuizResponse() {
             <div className="space-y-6">
                 {response?.responses.map((resp, index) => {
                     const question = quiz?.questions.find((q) => q._id === resp.questionId);
-                    const isCorrect = resp.givenAnswer.every((ans) => question.correctAnswers.includes(ans)) &&
-                        question.correctAnswers.every((ans) => resp.givenAnswer.includes(ans));
+                    // Correct answers are hidden from students until the quiz ends, so judge by the score.
+                    const isCorrect = resp.autoScore > 0 && resp.autoScore >= (question?.points ?? 1);
 
                     return (
                         <div
@@ -82,7 +82,6 @@ export default function StudentQuizResponse() {
                                 </div>
                             )}
 
-                            {console.log("QUIZ QUESTIONS:", quiz?.questions)}
 
                             <p className="text-gray-700 mb-2">
                                 <span className="font-semibold">Type:</span> {question?.type}
@@ -110,7 +109,11 @@ export default function StudentQuizResponse() {
                             </p>
                             <p className="text-gray-700 mb-2">
                                 <span className="font-semibold text-gray-800">Correct Answer:</span>{" "}
-                                <span className="text-green-600">{question?.correctAnswers.join(", ")}</span>
+                                {quiz?.answersVisible ? (
+                                    <span className="text-green-600">{question?.correctAnswers.join(", ")}</span>
+                                ) : (
+                                    <span className="text-gray-500 italic">Shown after the quiz ends</span>
+                                )}
                             </p>
                             <p className="text-gray-700">
                                 <span className="font-semibold text-gray-800">Auto Score:</span>{" "}

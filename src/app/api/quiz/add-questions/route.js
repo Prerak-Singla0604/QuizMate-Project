@@ -1,90 +1,76 @@
 import Question from "@/app/models/question";
 import Quiz from "@/app/models/quiz";
-import { connectToDatabase } from "@/lib/mongodb";
+import { findOwnQuiz, requireTeacher } from "@/lib/auth";
 import { NextResponse } from "next/server";
+
+const MAX_IMAGES = 5;
+
+// Identifies a question by quiz, text, type and (for MCQs) its set of options.
+const questionKey = (q) =>
+  JSON.stringify([q.text, q.type, q.type === "Subjective" ? [] : [...(q.options || [])].sort()]);
 
 export async function POST(req) {
   try {
+    const { userId, error } = await requireTeacher();
+    if (error) return error;
+
     const { quizId, questions } = await req.json();
 
-    if (!quizId || !questions?.length) {
+    if (!quizId || !Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(
         { success: false, message: "Quiz ID and questions are required." },
         { status: 400 }
       );
     }
 
-    await connectToDatabase();
+    const { error: notOwned } = await findOwnQuiz(quizId, userId, { _id: 1 });
+    if (notOwned) return notOwned;
 
-    const questionDocs = [];
+    const prepared = questions.map((q) => ({
+      quizId,
+      text: q.text,
+      type: q.type,
+      options: q.type === "Subjective" ? [] : q.options || [],
+      correctAnswers: q.correctAnswers || [],
+      points: q.points || 1,
+      images: Array.isArray(q.images) ? q.images.filter((img) => typeof img === "string") : [],
+    }));
 
-    for (const q of questions) {
-      // ✅ Normalize images safely
-      const normalizedImages = Array.isArray(q.images)
-        ? q.images.filter(img => typeof img === "string")
-        : [];
-
-      // ✅ Build duplicate query (ignore options for subjective)
-      const duplicateQuery = {
-        quizId,
-        text: q.text,
-        type: q.type
-      };
-
-      if (q.type !== "Subjective") {
-        duplicateQuery.options = {
-          $size: q.options?.length || 0,
-          $all: q.options || []
-        };
-      }
-
-      const existingQuestion = await Question.findOne(duplicateQuery);
-
-      if (!existingQuestion) {
-        const newQuestion = new Question({
-          quizId,
-          text: q.text,
-          type: q.type,
-          options: q.options || [],
-          correctAnswers: q.correctAnswers || [],
-          points: q.points || 1,
-
-          // ⭐ MULTIPLE IMAGE SUPPORT
-          images: normalizedImages
-        });
-
-        await newQuestion.save();
-        questionDocs.push(newQuestion._id);
-      }
-
-      if (normalizedImages.length > 5) {
-        return NextResponse.json(
-          { success: false, message: "Max 5 images allowed per question" },
-          { status: 400 }
-        );
-      }
+    if (prepared.some((q) => q.images.length > MAX_IMAGES)) {
+      return NextResponse.json(
+        { success: false, message: `Max ${MAX_IMAGES} images allowed per question` },
+        { status: 400 }
+      );
     }
 
-    // Update quiz with new question IDs
-    if (questionDocs.length > 0) {
-      await Quiz.findByIdAndUpdate(quizId, {
-        $push: { questions: { $each: questionDocs } }
-      });
+    // One query for the quiz's existing questions instead of one per new question.
+    const existing = await Question.find({ quizId }).select("text type options").lean();
+    const seen = new Set(existing.map(questionKey));
+    const fresh = prepared.filter((q) => {
+      const key = questionKey(q);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    if (fresh.length > 0) {
+      const created = await Question.insertMany(fresh);
+      await Quiz.updateOne(
+        { _id: quizId, createdBy: userId },
+        { $push: { questions: { $each: created.map((q) => q._id) } } }
+      );
     }
 
     return NextResponse.json(
-      {
-        success: true,
-        message: `${questionDocs.length} new question(s) added successfully!`
-      },
+      { success: true, message: `${fresh.length} new question(s) added successfully!` },
       { status: 200 }
     );
-
   } catch (error) {
     console.error("Error adding questions:", error);
+    const invalid = error?.name === "ValidationError";
     return NextResponse.json(
-      { success: false, message: "Server error while adding questions." },
-      { status: 500 }
+      { success: false, message: invalid ? "Some questions are invalid." : "Server error while adding questions." },
+      { status: invalid ? 400 : 500 }
     );
   }
 }

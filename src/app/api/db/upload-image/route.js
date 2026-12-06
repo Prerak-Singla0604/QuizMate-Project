@@ -1,5 +1,8 @@
 import { v2 as cloudinary } from "cloudinary";
 import { NextResponse } from "next/server";
+import { requireTeacher } from "@/lib/auth";
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 // Configure Cloudinary
 cloudinary.config({
@@ -10,14 +13,23 @@ cloudinary.config({
 
 export async function POST(req) {
   try {
+    const { error: denied } = await requireTeacher();
+    if (denied) return denied;
+
     const formData = await req.formData();
     const file = formData.get("image");
 
-    if (!file) {
+    if (!file || typeof file === "string") {
       return NextResponse.json(
         { error: "No file uploaded" },
         { status: 400 }
       );
+    }
+    if (!String(file.type).startsWith("image/")) {
+      return NextResponse.json({ error: "Only image files can be uploaded" }, { status: 415 });
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      return NextResponse.json({ error: "Images must be 5 MB or smaller" }, { status: 413 });
     }
 
     // Convert file to buffer

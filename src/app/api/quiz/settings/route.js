@@ -1,18 +1,12 @@
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import Quiz from '@/app/models/quiz';
-import { connectToDatabase } from '@/lib/mongodb';
-import { getServerSession } from 'next-auth';
+import { requireTeacher } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
 // GET: Fetch Quiz Settings
 export async function GET(req) {
     try {
-        await connectToDatabase();
-        const session = await getServerSession(authOptions);
-
-        if (!session || !session.user?.id) {
-            return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-        }
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
         const { searchParams } = new URL(req.url);
         const quizId = searchParams.get('quizId');
@@ -21,7 +15,7 @@ export async function GET(req) {
             return NextResponse.json({ message: 'Quiz ID is required' }, { status: 400 });
         }
 
-        const quiz = await Quiz.findById(quizId);
+        const quiz = await Quiz.findOne({ _id: quizId, createdBy: userId });
         if (!quiz) {
             return NextResponse.json({ message: 'Quiz not found' }, { status: 404 });
         }
@@ -44,12 +38,8 @@ export async function GET(req) {
 // PUT: Update Quiz Settings
 export async function PUT(req) {
     try {
-        await connectToDatabase();
-        const session = await getServerSession(authOptions);
-
-        if (!session || !session.user?.id) {
-            return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-        }
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
         const { quizId, settings } = await req.json();
         const { shuffleQuestions, showSingleQuestion, duration, startTime } = settings;
@@ -79,8 +69,8 @@ export async function PUT(req) {
 
 
 
-const updatedQuiz = await Quiz.findByIdAndUpdate(
-    quizId,
+const updatedQuiz = await Quiz.findOneAndUpdate(
+    { _id: quizId, createdBy: userId },
     {
         $set: {
             shuffleQuestions,

@@ -1,6 +1,8 @@
-import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import User from "@/app/models/user";
+import { connectToDatabase } from "@/lib/mongodb";
 
 export const authOptions = {
     providers: [
@@ -11,50 +13,37 @@ export const authOptions = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
-                const res = await fetch(`${process.env.NEXTAUTH_URL}/api/auth/login`, {
-                    method: "POST",
-                    body: JSON.stringify(credentials),
-                    headers: { "Content-Type": "application/json" },
-                });
+                const email = String(credentials?.email || "").trim().toLowerCase();
+                const password = String(credentials?.password || "");
+                if (!email || !password) return null;
 
-                const user = await res.json();
+                await connectToDatabase();
+                const user = await User.findOne({ email }).select("+password");
+                // Same answer for an unknown email and a wrong password, so accounts cannot be discovered.
+                if (!user || !(await bcrypt.compare(password, user.password))) return null;
 
-                if (res.ok && user?.id) {
-                    return {
-                        id: user.id,          // Ensure ID is passed to token
-                        email: user.email,
-                        role: user.role,
-                        token: user.token,    // Pass token as well
-                    };
-                }
-
-                console.error("User ID not found in login response.");
-                return null;
+                return { id: user._id.toString(), email: user.email, name: user.name, role: user.role };
             },
         }),
     ],
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
-                token.id = user.id;  // Pass user ID to token
+                token.id = user.id;
                 token.role = user.role;
-                token.accessToken = user.token;
             }
             return token;
         },
         async session({ session, token }) {
             if (token?.id) {
-                session.user.id = token.id;  // Ensure session has user ID
+                session.user.id = token.id;
                 session.user.role = token.role;
-                session.user.token = token.accessToken;
-            } else {
-                console.error("User ID not found in session.");
             }
             return session;
         },
     },
-
-    secret: process.env.JWT_SECRET,
+    // No fallback: NextAuth refuses to run in production without a secret.
+    secret: process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET,
 };
 
 const handler = NextAuth(authOptions);

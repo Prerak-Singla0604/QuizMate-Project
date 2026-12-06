@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test tests/rag.test.mjs",
+    "test": "node --test tests/rag.test.mjs tests/quiz-access.test.mjs",
     "rag:index": "node --env-file=.env.local scripts/create-vector-index.mjs"
   },
   "dependencies": {

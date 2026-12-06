@@ -40,14 +40,12 @@ export default function QuizDetailForm({ setQuizId, onNext }) {
         };
 
         try {
-            if (!session?.user?.token) {
-                toast.error("Unauthorized: No token found.");
+            if (!session?.user?.id) {
+                toast.error("Please sign in again.");
                 return;
             }
 
-            const res = await axios.post("/api/quiz/create", quizDetails, {
-                headers: { Authorization: `Bearer ${session.user.token}` },
-            });
+            const res = await axios.post("/api/quiz/create", quizDetails);
 
             setQuizId(res.data.quizId);
             toast.success("Quiz details saved successfully!");

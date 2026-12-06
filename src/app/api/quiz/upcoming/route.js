@@ -1,35 +1,31 @@
 import Quiz from "@/app/models/quiz";
-import { connectToDatabase } from "@/lib/mongodb";
+import User from "@/app/models/user";
+import { requireStudent } from "@/lib/auth";
+import { isEligible } from "@/lib/quizAccess";
 import { NextResponse } from "next/server";
 
-// GET request to fetch upcoming quizzes for a specific roll number
-export async function GET(req) {
-    const { searchParams } = new URL(req.url);
-    const rollNumber = searchParams.get("rollNumber");
+const LISTED_FIELDS = "quizTitle description duration batch courseCode status startTime endTime";
 
-    if (!rollNumber) {
-        return NextResponse.json({ message: "Roll number is required." }, { status: 400 });
-    }
-
+// GET: upcoming (published) quizzes the signed-in student is eligible for.
+// The roll number comes from the student's account; any ?rollNumber= parameter is ignored.
+export async function GET() {
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireStudent();
+        if (error) return error;
 
-        const quizzes = await Quiz.find({
-            status: "Published",
-            $or: [
-                { uniqueRolls: rollNumber },
-                {
-                    $and: [
-                        { "rollRange.from": { $lte: rollNumber } },
-                        { "rollRange.to": { $gte: rollNumber } }
-                    ]
-                }
-            ]
-        }).lean();
+        const [student, quizzes] = await Promise.all([
+            User.findById(userId).select("rollNumber").lean(),
+            Quiz.find({ status: "Published" }).select(LISTED_FIELDS + " rollRange uniqueRolls").lean(),
+        ]);
 
-        return NextResponse.json(quizzes, { status: 200 });
+        // Other students' roll numbers are not sent back.
+        const eligible = quizzes
+            .filter((quiz) => isEligible(quiz, student?.rollNumber))
+            .map(({ rollRange, uniqueRolls, ...quiz }) => quiz);
+
+        return NextResponse.json(eligible, { status: 200 });
     } catch (error) {
         console.error("Failed to fetch upcoming quizzes:", error);
-        return NextResponse.json({ message: "Failed to fetch upcoming quizzes", error }, { status: 500 });
+        return NextResponse.json({ message: "Failed to fetch upcoming quizzes" }, { status: 500 });
     }
 }

@@ -1,41 +1,35 @@
 import StudentResponse from "@/app/models/studentResponse";
-import User from "@/app/models/user";
-import { connectToDatabase } from "@/lib/mongodb";
+import "@/app/models/user";
+import { findOwnQuiz, requireTeacher } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
-// GET: Fetch students who attempted a specific quiz
+// GET: students who attempted one of the signed-in teacher's quizzes
 export async function GET(req) {
-    const { searchParams } = new URL(req.url);
-    const quizId = searchParams.get("quizId");
-
-    if (!quizId) {
-        return NextResponse.json({ message: "Quiz ID is required." }, { status: 400 });
-    }
-
     try {
-        await connectToDatabase();
+        const { userId, error } = await requireTeacher();
+        if (error) return error;
 
-        // 🔍 Find students who attempted the quiz
-        const responses = await StudentResponse.find({ quizId }).lean();
+        const quizId = new URL(req.url).searchParams.get("quizId");
+        const { error: notOwned } = await findOwnQuiz(quizId, userId, { _id: 1 });
+        if (notOwned) return notOwned;
 
-        // Fetch student details
-        const studentDetails = await Promise.all(
-            responses.map(async (response) => {
-                const student = await User.findById(response.studentId).lean();
-                return {
-                    name: student?.name || "Unknown",
-                    rollNumber: student?.rollNumber || "N/A",
-                    email: student?.email || "N/A",
-                    totalScore: response.totalFinalScore,
-                    totalAutoScore: response.totalAutoScore,
-                    attemptTime: response.submittedAt,
-                    studentId : response.studentId
-                };
-            })
-        );
-        return NextResponse.json(studentDetails);
+        // One query with populate instead of one User lookup per response.
+        const responses = await StudentResponse.find({ quizId })
+            .select("studentId totalFinalScore totalAutoScore submittedAt")
+            .populate({ path: "studentId", model: "User", select: "name rollNumber email" })
+            .lean();
+
+        return NextResponse.json(responses.map((response) => ({
+            name: response.studentId?.name || "Unknown",
+            rollNumber: response.studentId?.rollNumber || "N/A",
+            email: response.studentId?.email || "N/A",
+            totalScore: response.totalFinalScore,
+            totalAutoScore: response.totalAutoScore,
+            attemptTime: response.submittedAt,
+            studentId: response.studentId?._id,
+        })));
     } catch (error) {
         console.error("❌ Failed to fetch student attempts:", error);
-        return NextResponse.json({ message: "Failed to fetch student attempts.", error }, { status: 500 });
+        return NextResponse.json({ message: "Failed to fetch student attempts." }, { status: 500 });
     }
 }
