@@ -7,6 +7,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { RETRIEVAL_LIMIT, VECTOR_INDEX_NAME } from "@/lib/rag/config";
 import { fail, handleError, requireTeacher } from "@/lib/rag/guard";
 import { generateQuestions, MAX_QUESTIONS, QUESTION_TYPES } from "@/lib/rag/questions";
+import { searchUntilFound } from "@/lib/rag/search";
 
 export const maxDuration = 60;
 
@@ -31,7 +32,7 @@ export async function POST(req) {
         }
 
         const [queryVector] = await embedTexts([`task: search result | query: ${topic.trim()}`]);
-        const chunks = await DocumentChunk.aggregate([
+        const chunks = await searchUntilFound(() => DocumentChunk.aggregate([
             {
                 $vectorSearch: {
                     index: VECTOR_INDEX_NAME,
@@ -46,10 +47,10 @@ export async function POST(req) {
                 },
             },
             { $project: { _id: 0, page: 1, text: 1, score: { $meta: "vectorSearchScore" } } },
-        ]);
+        ]));
 
         if (chunks.length === 0) {
-            return fail("No matching text found. Check that the vector search index is active, then retry.", 422);
+            return fail("This document is still being prepared for search. Wait a few seconds and try again.", 503);
         }
 
         const questions = await generateQuestions({ topic: topic.trim(), count, type, chunks });

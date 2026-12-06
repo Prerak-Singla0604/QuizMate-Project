@@ -4,6 +4,7 @@ import { EMBEDDING_DIMENSIONS, embedTexts, generateJson } from "../src/lib/gemin
 import { chunkPages, splitText } from "../src/lib/rag/chunk.js";
 import { extractPdfPages } from "../src/lib/rag/extract.js";
 import { buildPrompt, generateQuestions, validateQuestions } from "../src/lib/rag/questions.js";
+import { searchUntilFound } from "../src/lib/rag/search.js";
 
 process.env.GEMINI_API_KEY = "test-key";
 
@@ -100,4 +101,16 @@ test("Gemini calls retry temporary failures but not bad requests", async () => {
     calls = 0;
     await assert.rejects(generateJson([], {}, { fetchImpl: async () => (calls++, reply({}, 400)), retryDelayMs: 0 }));
     assert.equal(calls, 1);
+});
+
+test("searchUntilFound retries empty results while new chunks are indexed", async () => {
+    const delays = [];
+    const sleep = async (ms) => delays.push(ms);
+    const answers = [[], [], [{ page: 1 }]];
+    assert.deepEqual(await searchUntilFound(async () => answers.shift(), { delayMs: 5, sleep }), [{ page: 1 }]);
+    assert.deepEqual(delays, [5, 5]);
+
+    let calls = 0;
+    assert.deepEqual(await searchUntilFound(async () => (calls++, []), { attempts: 3, sleep }), []);
+    assert.equal(calls, 3);
 });
