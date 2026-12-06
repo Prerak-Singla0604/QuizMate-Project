@@ -31,7 +31,7 @@ export default function RegisterPage() {
       toast.success("Registration successful!");
       router.push("/auth/login");
     } catch (error) {
-      toast.error("Registration failed!");
+      toast.error(error.response?.data?.message || "Registration failed!");
       console.error(error);
     }
   };
@@ -68,6 +68,8 @@ export default function RegisterPage() {
             value={formData.password}
             onChange={handleChange}
             required
+            minLength={6}
+            title="At least 6 characters"
             className="w-full px-4 py-2 border rounded-md text-textDark bg-white border-borderGray focus:ring-2 focus:ring-blue-500 focus:outline-none"
           />
           <select

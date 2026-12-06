@@ -3,7 +3,6 @@ import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import axios from "axios";
 import LoadingSkeleton from "./components/LoadingSkeleton";
 
 export default function Home() {
@@ -12,29 +11,18 @@ export default function Home() {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "authenticated" && session?.user?.email) {
-      const fetchUserData = async () => {
-        try {
-          const response = await axios.get(`/api/user/profile?email=${session.user.email}`);
-          if (response.data.success) {
-            const role = response.data.user.role;
-            if (role === "student") {
-              router.push("/pages/dashboard/student");
-            } else if (role === "teacher") {
-              router.push("/pages/dashboard/teacher");
-            }
-          }
-        } catch (error) {
-          console.error("Error fetching user data:", error);
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchUserData();
+    if (status === "authenticated") {
+      // The role is already in the session, so redirect without another API call.
+      const role = session?.user?.role;
+      if (role === "student") {
+        router.replace("/pages/dashboard/student");
+      } else if (role === "teacher") {
+        router.replace("/pages/dashboard/teacher");
+      } else {
+        setLoading(false);
+      }
     } else if (status === "unauthenticated") {
       setLoading(false);
-      router.push("/");
-
     }
   }, [session, status, router]);
 
